@@ -27,9 +27,31 @@ export function readVelocity(client,name='get_sales_velocity_by_code') {
 async function optionalTable(client,table,orderBy) {
   try{return await readAll(client,table,orderBy);}catch(error){if(['PGRST205','42P01'].includes(error.code))return null;throw error;}
 }
+// The legacy importer keys by product name. After a rename, the older
+// spelling remains in the database beside the new row for the same SKU.
+async function readLegacyInventory(client) {
+  const rows=await readAll(client,'inventory','product_id');
+  const bySku=new Map();
+  for(const row of rows) {
+    if(!bySku.has(row.product_id))bySku.set(row.product_id,[]);
+    bySku.get(row.product_id).push(row);
+  }
+  return [...bySku.values()].map(versions=>{
+    if(versions.length===1)return versions[0];
+    const dated=versions.map(row=>({row,at:Date.parse(row.imported_at)}));
+    dated.sort((a,b)=>b.at-a.at);
+    const [latest,previous]=dated;
+    if(dated.some(version=>!Number.isFinite(version.at))||latest.at===previous.at) {
+      throw new Error('庫存商品編號重複，且無法確認最新紀錄。');
+    }
+    const suppliers=new Set(versions.map(row=>row.supplier_id).filter(Boolean));
+    const supplier=latest.row.supplier_id??(suppliers.size===1?[...suppliers][0]:null);
+    return {...latest.row,supplier_id:supplier};
+  });
+}
 export async function loadInventoryCatalog(client) {
   const [legacy,meta,suppliers,archived,canonical,state]=await Promise.all([
-    readAll(client,'inventory','product_id'),readAll(client,'inventory_meta','id'),
+    readLegacyInventory(client),readAll(client,'inventory_meta','id'),
     readAll(client,'supplier_rules','supplier_id'),readAll(client,'archived_products','product_name'),
     optionalTable(client,'inventory_skus','product_id'),optionalTable(client,'operations_state','id')
   ]);
@@ -54,7 +76,7 @@ export async function loadSnapshot(client) {
   ]).then(([salesByName, pendingByName, activityOverrides]) => ({salesByName, pendingByName, activityOverrides}),
     error => ({error:error.message}));
   const results=await Promise.allSettled([
-    readAll(client,'inventory','product_id'),readAll(client,'inventory_meta','id'),
+    readLegacyInventory(client),readAll(client,'inventory_meta','id'),
     readAll(client,'supplier_rules','supplier_id'),readAll(client,'archived_products','product_name'),
     readAll(client,'pending_orders','id'),readVelocity(client),
     readAll(client,'reorder_meta','product_name'),

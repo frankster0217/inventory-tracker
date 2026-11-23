@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {loadInventoryCatalog,loadSnapshot} from '../workbench/src/data.mjs';
 import {buildInventoryRows,inventoryGroups,needsRestock} from '../workbench/operations/inventory.mjs';
 import {liveInventory,restockOverview} from '../workbench/operations/views.mjs';
 import {drawerModel} from '../workbench/operations/drawers.mjs';
@@ -122,4 +123,26 @@ test('replenishment shows every product immediately under its supplier, includin
  const oneSupplier=liveInventory({...state,supplier:'ahw'});
  assert.match(oneSupplier,/aria-label="NR5103e"/);
  assert.doesNotMatch(oneSupplier,/aria-label="RESTOCK-01"/);
+});
+
+
+test('a legacy rename uses the newest exact SKU in both stock and replenishment',async()=>{
+ const old={product_id:'BATTERY',product_name:'Old battery name',quantity:0,supplier_id:'hcx',imported_at:'2026-06-07T00:00:00Z'};
+ const renamed={...old,product_name:'Renamed battery',quantity:5,supplier_id:null,imported_at:stamp};
+ const separate={...renamed,product_id:'OTHER-BATTERY',quantity:7,supplier_id:'ahw'};
+ const tables={inventory:[renamed,separate,old],inventory_meta:[{id:1,last_import:stamp,row_count:2}],supplier_rules:suppliers};
+ const client={
+  from(table){return {select(){return {order(){return {
+   range:async()=>({data:tables[table]??[],error:null}),
+   limit:async()=>({data:[],error:null})
+  };}};}};},
+  rpc(){return {order(){return {range:async()=>({data:[],error:null})};}};}
+ };
+ const [catalog,snapshot]=await Promise.all([loadInventoryCatalog(client),loadSnapshot(client)]);
+ const expected=[{...renamed,supplier_id:'hcx'},separate];
+ assert.deepEqual(catalog.rows,expected);
+ assert.deepEqual(snapshot.inventory,expected);
+ assert.deepEqual(snapshot.tracker.inventory,expected);
+ tables.inventory=[{...old,imported_at:stamp},renamed,separate];
+ await assert.rejects(loadInventoryCatalog(client),/無法確認最新紀錄/);
 });

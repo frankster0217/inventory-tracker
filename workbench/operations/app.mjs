@@ -5,7 +5,7 @@ import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recor
 import {renderSearchPage} from './search-render.mjs?v=20261116-search';
 
 import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261117-mobile-clean';
-import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot} from '../src/data.mjs?v=20261116-purchases';
+import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot} from '../src/data.mjs?v=20261123-sku-refresh';
 import {buildInventoryRows} from './inventory.mjs?v=20261116-purchases';
 
 const demo=createDemo();

@@ -1,5 +1,5 @@
 import {buildWorkbench,buildTrackerPlan,buildReport,groupBySupplier,PAID,UNPAID} from './core.mjs';
-import {SUPABASE_URL,PUBLIC_KEY,loadSnapshot,saveSkuPreferences} from './data.mjs';
+import {SUPABASE_URL,PUBLIC_KEY,loadSnapshot,saveSkuPreferences} from './data.mjs?v=20261123-sku-refresh';
 const $=id=>document.getElementById(id);
 const refreshButton=$('refresh');
 const refreshLabel=refreshButton.textContent;
