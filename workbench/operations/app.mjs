@@ -1,12 +1,12 @@
 import {createDemo,knownProducts,products,suppliers} from './data.mjs';
 import {demoConsolidate,readSnapshot,receiptDraft,runReceiptPreview,supplierName,totalUnits,validateImport} from './model.mjs';
-import {drawerModel} from './drawers.mjs?v=20261126-watch';
-import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-watch';
+import {drawerModel} from './drawers.mjs?v=20261126-coverage';
+import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-coverage';
 import {renderSearchPage} from './search-render.mjs?v=20261116-search';
 
-import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-watch';
+import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-coverage';
 import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot} from '../src/data.mjs?v=20261123-sku-refresh';
-import {buildInventoryRows} from './inventory.mjs?v=20261126-watch';
+import {buildInventoryRows} from './inventory.mjs?v=20261126-coverage';
 
 const demo=createDemo();
 const $=id=>document.getElementById(id);

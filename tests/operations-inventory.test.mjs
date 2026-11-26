@@ -70,13 +70,13 @@ test('expired sources keep the supplier review list and reference amounts withou
  assert.equal(result.model.stats.ready,0);
  assert.equal(result.items.filter(needsRestock).length,2);
  const state={liveMode:true,stock:{...result,importedAt:stamp},supplier:'all',filter:'restock',query:'',gallery:'table',page:1,sort:'sku'};
- for(const html of [liveInventory(state),liveInventory({...state,gallery:'gallery'}),restockOverview(state)]){
+ for(const [index,html] of [liveInventory(state),liveInventory({...state,gallery:'gallery'}),restockOverview(state)].entries()){
   assert.match(html,/NR5103e/);
   assert.match(html,/MF296R/);
   assert.match(html,/舊資料參考/);
   assert.match(html,/資料待更新/);
   assert.match(html,/>9<\/strong>/);
-  assert.equal((html.match(/class="restock-supplier(?: planner-supplier)?"/g)||[]).length,2);
+  assert.equal((html.match(/class="restock-supplier(?: planner-supplier)?"/g)||[]).length,index===2?2:3);
   assert.doesNotMatch(html,/找不到符合的商品|暫停計算|data-page=/);
  }
  const filtered=liveInventory({...state,query:'NR5103e'});
@@ -152,10 +152,35 @@ test('steady sellers with stock show a two-week estimate without increasing the 
  const both=liveInventory(state), watch=liveInventory({...state,plannerScope:'watch'}), due=liveInventory({...state,plannerScope:'now'});
  assert.ok(both.indexOf('aria-label="MF296R"')<both.indexOf('aria-label="WATCH-MODEL"'));
  assert.match(both,/<dt>建議量合計<\/dt><dd>34<\/dd>/);
- assert.match(watch,/class="planner-watch"[\s\S]*aria-label="WATCH-MODEL"[\s\S]*>10<\/strong><small class="planner-watch-label">兩週估算/);
+ assert.match(watch,/class="planner-soon planner-watch"[\s\S]*aria-label="WATCH-MODEL"[\s\S]*>10<\/strong><small class="planner-quantity-label">兩週估算/);
  assert.doesNotMatch(watch,/aria-label="MF296R"/);
  assert.doesNotMatch(due,/aria-label="WATCH-MODEL"/);
- assert.doesNotMatch(both,/aria-label="SLOW-MODEL"|aria-label="WELL-STOCKED"/);
+ assert.doesNotMatch(watch,/aria-label="SLOW-MODEL"|aria-label="WELL-STOCKED"/);
+ assert.match(both,/aria-label="SLOW-MODEL"/);
+ assert.match(both,/aria-label="WELL-STOCKED"/);
+});
+
+test('planner includes separate phone variants, stockouts without a purchase quantity, and safe stock',()=>{
+ const phoneRows=[
+  {product_id:'X301P',product_name:'Desk phone',quantity:1,supplier_id:'hcx'},
+  {product_id:'X303P',product_name:'Desk phone',quantity:11,supplier_id:'hcx'},
+  {product_id:'X303P w/o Adapter',product_name:'Desk phone without adapter',quantity:0,supplier_id:'hcx'},
+  {product_id:'G000001',product_name:'Service',quantity:0,supplier_id:'hcx'},
+  {product_id:'ARCHIVED',product_name:'Retired phone',quantity:0,supplier_id:'hcx',is_archived:true}
+ ];
+ const stock={...catalog,rows:phoneRows};
+ const snapshot={...base,inventory:phoneRows,sales_velocity_by_code:[
+  {product_code:'X301P',sold_m2:96,days_m1:3},{product_code:'X303P',sold_m2:10,days_m1:2}
+ ]};
+ const state={stock:{...buildInventoryRows(stock,snapshot,{},now),importedAt:stamp},supplier:'all',filter:'restock',query:'',gallery:'table',page:1,sort:'sku'};
+ const all=liveInventory(state);
+ const findRow=(html,sku)=>html.split('</tr>').find(row=>row.includes(`aria-label="${sku}"`))??'';
+ assert.match(findRow(all,'X301P'),/planner-urgent[\s\S]*>急需</);
+ assert.match(findRow(all,'X303P'),/planner-safe[\s\S]*>0<\/strong>[\s\S]*>安全</);
+ assert.match(findRow(all,'X303P w/o Adapter'),/planner-urgent[\s\S]*>—<\/strong>[\s\S]*>缺貨</);
+ assert.doesNotMatch(all,/aria-label="G000001"|aria-label="ARCHIVED"/);
+ assert.match(findRow(liveInventory({...state,plannerScope:'safe'}),'X303P'),/planner-safe/);
+ assert.doesNotMatch(liveInventory({...state,plannerScope:'urgent'}),/aria-label="X303P"/);
 });
 
 test('a legacy rename uses the newest exact SKU in both stock and replenishment',async()=>{

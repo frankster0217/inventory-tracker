@@ -1,4 +1,4 @@
-import {buildWorkbench, DEFAULTS, number, replenishmentNeed} from '../src/core.mjs?v=20261126-watch';
+import {buildWorkbench, DEFAULTS, isService, number, replenishmentNeed} from '../src/core.mjs?v=20261126-watch';
 
 export const INVENTORY_SETTINGS = {...DEFAULTS, minOrderQty:5};
 
@@ -33,7 +33,7 @@ export function buildInventoryRows(catalog, snapshot, settings={}, now=Date.now(
     const referenceSuggestion=canReference?(p.rawNeed>=cfg.minOrderQty?p.rawNeed:0):null;
     return {sku:row.product_id,name:row.product_name,stock,unit:row.unit,location:row.location,
       supplierId:row.supplier_id||'',supplier:supplier?.name||'供應商未指派',supplierOrder:supplier?.sort_order??999,
-      archived:isArchived,sold60:p?.sold60??null,suggestion,referenceSuggestion,rawNeed:canEstimate?p.rawNeed:null,
+      archived:isArchived,service:isService(row.product_id),sold60:p?.sold60??null,suggestion,referenceSuggestion,rawNeed:canEstimate?p.rawNeed:null,
       watchQuantity:canEstimate||canReference?watchQuantity(p,stock,cfg):null,
       incoming:model?.sources.purchasesComplete?p?.pending??0:null,recordedIncoming:p?.pending??null,
       verified:!!(canEstimate&&p.actionable),urgent:!!(canEstimate&&p.urgent&&suggestion>0),

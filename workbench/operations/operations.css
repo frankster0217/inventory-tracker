@@ -515,11 +515,12 @@ dialog::backdrop { background: #26282264; }
 .planner-product:focus-visible { outline-offset:-2px; }
 .planner-product strong { font-size:.9375rem; line-height:1.3; }
 .planner-product small { color:var(--sub); font-size:.8125rem; line-height:1.25; }
-.planner-quantity { background:#fbf5df; color:var(--gold); }
+.planner-quantity { background:#f3f3f0; color:#55594f; }
 .planner-quantity strong { font-size:1.125rem; font-weight:780; }
-.planner-urgent-number { color:#8c4024; }
-.planner-watch .planner-quantity { background:#f0f4ee; color:#375241; }
-.planner-watch-label { display:block; font-size:.75rem; white-space:nowrap; }
+.planner-urgent .planner-quantity { background:#faeae6; color:#962d22; }
+.planner-soon .planner-quantity { background:#fbf1dc; color:#75500d; }
+.planner-safe .planner-quantity { background:#e9f2e8; color:#2e5e3b; }
+.planner-quantity-label { display:block; font-size:.75rem; white-space:nowrap; }
 @media(max-width:760px) {
   .planner-summary > div { padding:8px 10px; }
   .planner-summary dd { font-size:1.375rem; }
