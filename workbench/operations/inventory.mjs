@@ -1,6 +1,13 @@
-import {buildWorkbench, DEFAULTS, number} from '../src/core.mjs';
+import {buildWorkbench, DEFAULTS, number, replenishmentNeed} from '../src/core.mjs?v=20261126-watch';
 
 export const INVENTORY_SETTINGS = {...DEFAULTS, minOrderQty:5};
+
+function watchQuantity(plan, stock, cfg) {
+  if(!(stock>0)||!(plan.days30>=3)||plan.rawNeed>=cfg.minOrderQty)return null;
+  const stockInTwoWeeks=Math.max(0,stock-2*plan.weekly);
+  const quantity=replenishmentNeed(plan.weekly,stockInTwoWeeks,plan.pending,cfg);
+  return quantity>=cfg.minOrderQty?quantity:null;
+}
 
 // Read-only projection: the warehouse catalog remains the source of stock and supplier assignments.
 export function buildInventoryRows(catalog, snapshot, settings={}, now=Date.now()) {
@@ -27,6 +34,7 @@ export function buildInventoryRows(catalog, snapshot, settings={}, now=Date.now(
     return {sku:row.product_id,name:row.product_name,stock,unit:row.unit,location:row.location,
       supplierId:row.supplier_id||'',supplier:supplier?.name||'供應商未指派',supplierOrder:supplier?.sort_order??999,
       archived:isArchived,sold60:p?.sold60??null,suggestion,referenceSuggestion,rawNeed:canEstimate?p.rawNeed:null,
+      watchQuantity:canEstimate||canReference?watchQuantity(p,stock,cfg):null,
       incoming:model?.sources.purchasesComplete?p?.pending??0:null,recordedIncoming:p?.pending??null,
       verified:!!(canEstimate&&p.actionable),urgent:!!(canEstimate&&p.urgent&&suggestion>0),
       coverDays:p?.coverDays??null};

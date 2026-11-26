@@ -491,7 +491,9 @@ dialog::backdrop { background: #26282264; }
 .planner-tools .search-field, .planner-tools .select { width:100%; min-width:0; }
 [data-view=inventory] .planner-tools .search-field { grid-column:auto; }
 .planner-notice { margin:7px 0 0; color:#765709; font-size:.875rem; }
-.planner-group-actions { display:flex; justify-content:flex-end; gap:4px; margin:-7px 0 4px; }
+.planner-group-actions { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; margin:-3px 0 8px; }
+.planner-group-actions > div { display:flex; gap:4px; }
+.planner-group-actions .select { min-height:40px; }
 .planner-board { display:grid; gap:12px; }
 .planner-supplier { border:1px solid var(--line); border-radius:10px; background:white; overflow:hidden; }
 .planner-supplier > summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:3px 12px; min-height:48px; padding:9px 14px; background:#f2f0e8; list-style:none; }
@@ -516,6 +518,8 @@ dialog::backdrop { background: #26282264; }
 .planner-quantity { background:#fbf5df; color:var(--gold); }
 .planner-quantity strong { font-size:1.125rem; font-weight:780; }
 .planner-urgent-number { color:#8c4024; }
+.planner-watch .planner-quantity { background:#f0f4ee; color:#375241; }
+.planner-watch-label { display:block; font-size:.75rem; white-space:nowrap; }
 @media(max-width:760px) {
   .planner-summary > div { padding:8px 10px; }
   .planner-summary dd { font-size:1.375rem; }
@@ -523,8 +527,9 @@ dialog::backdrop { background: #26282264; }
   .planner-supplier > summary { gap:3px 8px; padding:7px 9px; }
   .planner-supplier-name { flex-basis:9rem; }
   .planner-table th, .planner-table td { padding-inline:7px; }
-  .planner-table th:first-child { width:52%; }
+  .planner-table th:first-child { width:46%; }
   .planner-table th:nth-child(5) { width:18%; }
+  .planner-table th:last-child { width:22%; }
   .planner-table .planner-extra, .planner-product small { display:none; }
   .planner-table thead th { font-size:.75rem; white-space:nowrap; }
   .planner-product { padding-inline:8px; }

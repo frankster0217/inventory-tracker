@@ -129,6 +129,34 @@ test('replenishment shows every product immediately under its supplier, includin
  assert.match(planner,/<dt>建議量合計<\/dt><dd>995<\/dd>/);
 });
 
+test('steady sellers with stock show a two-week estimate without increasing the buy-now total',()=>{
+ const upcoming=[
+  {product_id:'WATCH-MODEL',product_name:'Weekly seller',quantity:40,supplier_id:'hcx'},
+  {product_id:'SLOW-MODEL',product_name:'One-off seller',quantity:40,supplier_id:'hcx'},
+  {product_id:'WELL-STOCKED',product_name:'Well stocked',quantity:80,supplier_id:'hcx'}
+ ];
+ const stock={...catalog,rows:[...rows,...upcoming]};
+ const snapshot={...base,inventory:stock.rows,sales_velocity_by_code:[
+  ...base.sales_velocity_by_code,
+  ...upcoming.map((row,i)=>({product_code:row.product_id,sold_m2:60,days_m1:i===1?2:3}))
+ ]};
+ const result=buildInventoryRows(stock,snapshot,{},now);
+ assert.equal(item(result,'WATCH-MODEL').suggestion,0);
+ assert.equal(item(result,'WATCH-MODEL').watchQuantity,10);
+ assert.equal(item(result,'SLOW-MODEL').watchQuantity,null);
+ assert.equal(item(result,'WELL-STOCKED').watchQuantity,null);
+ const covered=buildInventoryRows(stock,{...snapshot,pending_orders:[{id:'paid-watch',status:'paid',items:[{sku:'WATCH-MODEL',quantity:20}]}]}, {},now);
+ assert.equal(item(covered,'WATCH-MODEL').watchQuantity,null);
+ assert.equal(item(buildInventoryRows(stock,null,{},now),'WATCH-MODEL').watchQuantity,null);
+ const state={stock:{...result,importedAt:stamp},supplier:'hcx',filter:'restock',query:'',gallery:'table',page:1,sort:'sku'};
+ const both=liveInventory(state), watch=liveInventory({...state,plannerScope:'watch'}), due=liveInventory({...state,plannerScope:'now'});
+ assert.ok(both.indexOf('aria-label="MF296R"')<both.indexOf('aria-label="WATCH-MODEL"'));
+ assert.match(both,/<dt>建議量合計<\/dt><dd>34<\/dd>/);
+ assert.match(watch,/class="planner-watch"[\s\S]*aria-label="WATCH-MODEL"[\s\S]*>10<\/strong><small class="planner-watch-label">兩週估算/);
+ assert.doesNotMatch(watch,/aria-label="MF296R"/);
+ assert.doesNotMatch(due,/aria-label="WATCH-MODEL"/);
+ assert.doesNotMatch(both,/aria-label="SLOW-MODEL"|aria-label="WELL-STOCKED"/);
+});
 
 test('a legacy rename uses the newest exact SKU in both stock and replenishment',async()=>{
  const old={product_id:'BATTERY',product_name:'Old battery name',quantity:0,supplier_id:'hcx',imported_at:'2026-06-07T00:00:00Z'};

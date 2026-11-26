@@ -2,6 +2,10 @@
 export const DEFAULTS = Object.freeze({ targetWeeks: 4, leadTimeDays: 4, buffer: 1.10, maxAgeHours: 24 });
 export const key = value => String(value ?? '').normalize('NFKC').trim();
 export const number = value => value === null || value === '' || value === undefined ? null : Number.isFinite(Number(value)) ? Number(value) : null;
+export function replenishmentNeed(weekly, stock, pending, {targetWeeks,leadTimeDays,buffer}) {
+  if(!(weekly>0)||stock===null)return 0;
+  return Math.max(0,Math.ceil(weekly*(targetWeeks+leadTimeDays/7)*buffer-stock-pending));
+}
 const values = a => Array.isArray(a) ? a : [];
 const group = (rows, field) => {
   const map = new Map();
@@ -170,7 +174,7 @@ export function buildWorkbench(snapshot, settings={}, now=Date.now()) {
   for(const p of products) {
     p.pending=pending.bySku.get(p.code)||0;
     p.coverDays=p.weekly>0&&p.quantity!==null?Math.max(0,p.quantity/p.weekly*7):null;
-    p.rawNeed=p.weekly>0&&p.quantity!==null?Math.max(0,Math.ceil(p.weekly*(cfg.targetWeeks+cfg.leadTimeDays/7)*cfg.buffer-p.quantity-p.pending)):0;
+    p.rawNeed=replenishmentNeed(p.weekly,p.quantity,p.pending,cfg);
     p.quantityToBuy=p.rawNeed;
     p.urgent=p.weekly>0&&p.quantity!==null&&(p.quantity<=0||p.coverDays<=cfg.leadTimeDays);
     p.actionable=globalReady&&!p.issues.length&&!p.archived&&!p.service;

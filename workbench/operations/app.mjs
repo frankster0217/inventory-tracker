@@ -1,12 +1,12 @@
 import {createDemo,knownProducts,products,suppliers} from './data.mjs';
 import {demoConsolidate,readSnapshot,receiptDraft,runReceiptPreview,supplierName,totalUnits,validateImport} from './model.mjs';
-import {drawerModel} from './drawers.mjs?v=20261126-planner';
-import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-planner';
+import {drawerModel} from './drawers.mjs?v=20261126-watch';
+import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-watch';
 import {renderSearchPage} from './search-render.mjs?v=20261116-search';
 
-import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-planner';
+import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-watch';
 import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot} from '../src/data.mjs?v=20261123-sku-refresh';
-import {buildInventoryRows} from './inventory.mjs?v=20261116-purchases';
+import {buildInventoryRows} from './inventory.mjs?v=20261126-watch';
 
 const demo=createDemo();
 const $=id=>document.getElementById(id);
@@ -17,7 +17,7 @@ const liveMode=location.protocol==='https:'&&new URLSearchParams(location.search
 const initialView='inventory';
 if(location.hash!=='#'+initialView)history.replaceState(null,'','#'+initialView);
 const state={
-  liveMode,feed:{status:'loading',rows:[],error:null},stock:{items:[],importedAt:null,error:null,model:null,planError:null},supplier:'all',
+  liveMode,feed:{status:'loading',rows:[],error:null},stock:{items:[],importedAt:null,error:null,model:null,planError:null},supplier:'all',plannerScope:'all',
   localPreview:['127.0.0.1','localhost'].includes(location.hostname),
   view:initialView,
   filter:liveMode?'all':initialFilter(location.hash.slice(1)),query:'',sort:'sku',channel:'',category:'',page:1,gallery:liveMode?'table':'gallery',inventoryMode:'demo',
@@ -67,7 +67,7 @@ function navigate(view,filter=liveMode?'all':initialFilter(view),options={}){
   if(!views[view])return;
   closePanels();
   state.view=view;
-  Object.assign(state,{filter,query:'',category:'',channel:'',supplier:'all',page:1,sort:view==='shipping'?'deadline':'sku'});
+  Object.assign(state,{filter,query:'',category:'',channel:'',supplier:'all',plannerScope:'all',page:1,sort:view==='shipping'?'deadline':'sku'});
   if(view==='inventory'&&options.snapshot)state.inventoryMode='snapshot';
   if(view==='inventory'&&['low','immediate','replenish','incoming','zero','sufficient'].includes(filter))state.inventoryMode='demo';
   if(location.hash!=='#'+view)history.pushState(null,'','#'+view);
@@ -211,7 +211,7 @@ document.addEventListener('click',event=>{
   if(d.action){actions[d.action]?.(element);return;}
   if(d.filter){
     element.closest('.inventory-filters')?.removeAttribute('open');
-    if(state.filter==='restock'||d.filter==='restock')state.supplier='all';
+    if(state.filter==='restock'||d.filter==='restock')Object.assign(state,{supplier:'all',plannerScope:'all'});
     state.filter=d.filter;
     state.page=1;
     renderMain();
@@ -263,6 +263,7 @@ document.addEventListener('change',async event=>{
     return;
   }
   if(input.id==='supplier-filter'){state.supplier=input.value;state.page=1;input.closest('.inventory-filters')?.removeAttribute('open');renderMain();return;}
+  if(input.id==='planner-scope'){state.plannerScope=input.value;renderMain();$('planner-scope').focus({preventScroll:true});return;}
   if(['channel','category','sort'].includes(input.id)){state[input.id]=input.value;state.page=1;input.closest('.inventory-filters')?.removeAttribute('open');renderMain();return;}
   if(input.dataset.selectVisible==='shipping'){
     for(const order of shippingRows(state,demo)){
