@@ -45,9 +45,9 @@ test('inventory and dashboard link to one replenishment view with readable quant
  const result=buildInventoryRows(catalog,base,{},now);
  const state={stock:{...result,importedAt:stamp},supplier:'all',filter:'all',query:'',gallery:'table',page:1,sort:'sku'};
  const landing=liveInventory(state);
- assert.match(landing,/需補貨/);assert.match(landing,/data-supplier="hcx"/);assert.match(landing,/Supplier &lt;ZTE&gt;/);
+ assert.match(landing,/補貨規劃/);assert.match(landing,/data-supplier="hcx"/);assert.match(landing,/Supplier &lt;ZTE&gt;/);
  const detail=liveInventory({...state,supplier:'hcx',filter:'restock'});
- assert.match(detail,/採購在途/);assert.match(detail,/建議補貨/);assert.match(detail,/>34<\/strong>/);
+ assert.match(detail,/採購在途/);assert.match(detail,/建議量/);assert.match(detail,/剩餘週數/);assert.match(detail,/>34<\/strong>/);
  assert.doesNotMatch(detail,/aria-label="NR5103e"/);
  assert.match(restockOverview(state),/data-go="inventory" data-jump="restock"/);
 });
@@ -76,7 +76,7 @@ test('expired sources keep the supplier review list and reference amounts withou
   assert.match(html,/舊資料參考/);
   assert.match(html,/資料待更新/);
   assert.match(html,/>9<\/strong>/);
-  assert.equal((html.match(/class="restock-supplier"/g)||[]).length,2);
+  assert.equal((html.match(/class="restock-supplier(?: planner-supplier)?"/g)||[]).length,2);
   assert.doesNotMatch(html,/找不到符合的商品|暫停計算|data-page=/);
  }
  const filtered=liveInventory({...state,query:'NR5103e'});
@@ -114,7 +114,7 @@ test('replenishment shows every product immediately under its supplier, includin
   assert.match(html,/UNASSIGNED/);
   assert.match(html,/Supplier &lt;ZTE&gt;/);
   assert.match(html,/供應商未指派/);
-  assert.equal((html.match(/class="restock-supplier"/g)||[]).length,3);
+  assert.equal((html.match(/class="restock-supplier(?: planner-supplier)?"/g)||[]).length,3);
   assert.doesNotMatch(html,/class="card supplier-card"|data-page=/);
  }
  const filtered=liveInventory({...state,query:'RESTOCK-28'});
@@ -123,6 +123,10 @@ test('replenishment shows every product immediately under its supplier, includin
  const oneSupplier=liveInventory({...state,supplier:'ahw'});
  assert.match(oneSupplier,/aria-label="NR5103e"/);
  assert.doesNotMatch(oneSupplier,/aria-label="RESTOCK-01"/);
+ const planner=liveInventory(state);
+ assert.equal((planner.match(/class="restock-supplier planner-supplier" open/g)||[]).length,3);
+ assert.ok(planner.indexOf('planner-supplier:hcx')<planner.indexOf('planner-supplier:ahw'));
+ assert.match(planner,/<dt>建議量合計<\/dt><dd>995<\/dd>/);
 });
 
 

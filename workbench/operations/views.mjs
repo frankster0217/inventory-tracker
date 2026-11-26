@@ -194,40 +194,87 @@ export function restockOverview(state) {
   const groups=inventoryGroups(rows);
   const stale=rows.some(p=>p.referenceSuggestion>0);
   const stockStamp=model?.sources.stock.timestamp;
-  return `<section class="card replenishment-overview" aria-label="需補貨"><header class="panel-head"><h2>需補貨 <span class="muted">${items.length?(items.some(p=>displayedSuggestion(p)!==null)?rows.length+' 項':'—'):'讀取中'}</span></h2>${button('補貨明細','data-go="inventory" data-jump="restock"','','arrow')}</header>
+  return `<section class="card replenishment-overview" aria-label="需補貨"><header class="panel-head"><h2>需補貨 <span class="muted">${items.length?(items.some(p=>displayedSuggestion(p)!==null)?rows.length+' 項':'—'):'讀取中'}</span></h2>${button('補貨規劃','data-go="inventory" data-jump="restock"')}</header>
     ${inventoryNotice(state.stock)}${stale&&stockStamp?`<p class="feed-metadata">庫存匯入 ${escape(displayTime(stockStamp))}</p>`:''}
     ${rows.length?restockSupplierSections(groups,items=>items.map(p=>`<button class="record-link" ${openAttrs('inventory-live',p.sku)}>${photo(p)}<span class="task-text"><strong>${escape(p.sku)}</strong><small>${stale?'上次庫存':'現有'} ${stockCount(p)} · 在途 ${incomingCount(p)}</small></span><span class="replenishment-action"><span class="replenishment-action-label">${stale?'參考補':'建議補'}</span><span class="replenishment-value">${suggestionCount(p)}</span></span>${icon('chevron')}</button>`).join(''),true):
       `<p class="panel-pad muted">${escape(planError||(!items.length?'正在讀取庫存與銷售…':!model?'補貨資料尚未取得。':!model.sources.stock.fresh||!model.sources.sales.fresh?'資料需要更新，請重新整理。':'目前沒有達到補貨門檻的商品。'))}</p>`}
     </section>`;
 }
+function replenishmentPlanner(state, dataDetails) {
+  const {items,model,planError}=state.stock;
+  const needed=items.filter(needsRestock);
+  const hasPlan=items.some(p=>displayedSuggestion(p)!==null);
+  const rows=needed.filter(p=>(state.supplier==='all'||state.supplier===p.supplierId)&&match([p.sku,p.name,p.supplier].join(' '),state.query));
+  const compare=(a,b)=>Number(b.urgent)-Number(a.urgent)||(a.coverDays??Infinity)-(b.coverDays??Infinity)
+    ||displayedSuggestion(b)-displayedSuggestion(a)||a.sku.localeCompare(b.sku,'zh-TW');
+  const groups=inventoryGroups(rows).map(g=>({...g,items:g.items.sort(compare)})).sort((a,b)=>compare(a.items[0],b.items[0]));
+  const count=products=>products.reduce((total,p)=>total+displayedSuggestion(p),0);
+  const urgent=products=>products.filter(p=>p.urgent).length;
+  const reference=(rows.length?rows:needed).some(p=>p.referenceSuggestion>0);
+  const estimated=!reference&&(rows.length?rows:needed).some(p=>!p.verified);
+  const title=reference?'參考量':estimated?'估算量':'建議量';
+  const stockTitle=model?.sources.stock.fresh?'庫存':'上次庫存';
+  const total=hasPlan?fmt(count(rows)):'—';
+  const stats=`<dl class="planner-summary" aria-label="目前清單合計"><div><dt>需補貨</dt><dd>${hasPlan?fmt(rows.length):'—'}</dd></div>
+    <div><dt>優先補貨</dt><dd>${hasPlan&&!reference?fmt(urgent(rows)):'—'}</dd></div><div><dt>${title}合計</dt><dd>${total}</dd></div></dl>`;
+  const filters=`<div class="work-tools planner-tools">${field(state.query,'搜尋品名、SKU 或供應商','搜尋商品、SKU')}
+    ${select('supplier-filter','依供應商篩選',[['all','全部供應商'],...inventoryGroups(needed).map(g=>[g.id,g.name])],state.supplier)}</div>`;
+  const message=reference?'舊資料參考 · 更新資料後再確認採購。':estimated?'估算量 · 採購前請核對資料來源。':'';
+  const status=message?`<p class="planner-notice" role="status">${message}</p>`:'';
+  const noRows=planError?'補貨資料暫時無法取得，請重新整理。':!hasPlan?'補貨資料尚未齊全，暫無可顯示的清單。':!needed.length?'目前沒有達到補貨門檻的商品。':'找不到符合的商品。';
+  const list=groups.map(g=>{
+    const priority=urgent(g.items);
+    return `<details class="restock-supplier planner-supplier" open data-disclosure="planner-supplier:${escape(g.id)}"><summary>
+      <span class="planner-supplier-name">${escape(g.name)}</span><span class="planner-supplier-total">${priority?`<span class="planner-priority">優先 ${fmt(priority)}</span>`:''}
+      <span>${fmt(g.items.length)} 項 · ${fmt(count(g.items))} 件</span>${icon('chevron')}</span></summary>
+      <table class="planner-table" aria-label="${escape(g.name)} 補貨品項"><thead><tr>
+        <th scope="col">商品</th><th scope="col">${stockTitle}</th><th scope="col" class="planner-extra">採購在途</th>
+        <th scope="col" class="planner-extra">週均銷量</th><th scope="col">剩餘週數</th><th scope="col">${title}</th>
+      </tr></thead><tbody>${g.items.map(p=>{
+        const nameFirst=/^[A-Z]\d{6,}$/i.test(p.sku);
+        const cover=p.coverDays==null?null:p.coverDays/7;
+        return `<tr>
+          <th scope="row"><button class="planner-product" type="button" ${openAttrs('inventory-live',p.sku)} aria-label="${escape(p.sku)}">
+            <strong>${escape(nameFirst?p.name:p.sku)}</strong><small>${escape(nameFirst?p.sku:p.name)}</small>
+          </button></th>
+          <td>${fmt(p.stock)}</td><td class="planner-extra">${incomingCount(p)}</td><td class="planner-extra">${fmt(p.sold60===null?null:p.sold60*7/60)}</td>
+          <td>${fmt(cover===null?null:Math.round(cover*10)/10)}</td>
+          <td class="planner-quantity"><strong class="${p.urgent?'planner-urgent-number':''}"${p.urgent?' title="優先補貨"':''}>${fmt(displayedSuggestion(p))}</strong></td>
+        </tr>`;
+      }).join('')}</tbody></table></details>`;
+  }).join('');
+  const controls=groups.length>1?`<div class="planner-group-actions">${button('展開全部','data-action="expand-planner-groups"','quiet small')}${button('收合全部','data-action="collapse-planner-groups"','quiet small')}</div>`:'';
+  return stats+filters+status+dataDetails+(list?controls+`<div class="planner-board">${list}</div>`:empty(noRows));
+}
 export function liveInventory(state) {
   const {items,importedAt,error,cfg}=state.stock;
   if(!items.length)return `<section class="card feed-panel" role="status">${escape(error??'正在讀取庫存…')}</section>`;
   const restock=state.filter==='restock';
-  const groups=inventoryGroups(items);
-  const scoped=items.filter(p=>state.filter==='all'||(restock?needsRestock(p):state.filter==='archived'?p.archived:!p.archived&&p.stock===0));
-  const searched=scoped.filter(p=>match([p.sku,p.name,p.supplier].join(' '),state.query));
-  const matchingGroups=inventoryGroups(searched);
-  const rows=searched.filter(p=>state.supplier==='all'||state.supplier===p.supplierId)
-    .sort((a,b)=>Number(a.archived)-Number(b.archived)||(restock?Number(b.urgent)-Number(a.urgent):0)||(state.sort==='stock'?(a.stock??Infinity)-(b.stock??Infinity):0)||a.sku.localeCompare(b.sku,'zh-TW'));
-  const pages=Math.max(1,Math.ceil(rows.length/24)),page=Math.min(state.page,pages);
-  const ordered=state.supplier==='all'?inventoryGroups(rows).flatMap(g=>g.items):rows;
-  const chunk=ordered.slice((page-1)*24,page*24);
   const stamp=Date.parse(importedAt);
   const imported=Number.isFinite(stamp)?'庫存匯入 '+dateShort(stamp):'庫存匯入時間未確認';
-  const label=p=>p.archived?chip('已封存'):p.referenceSuggestion>0?chip('待更新'):p.urgent?chip('優先補貨','amber'):needsRestock(p)?chip('需補貨','amber'):p.stock===0?chip('缺貨','amber'):'';
-  const tabs=`<div class="stages inventory-tabs" role="group" aria-label="庫存檢視">${[['all','全部商品',items.length],['restock','需補貨',items.filter(needsRestock).length],['zero','缺貨',items.filter(p=>!p.archived&&p.stock===0).length]].map(([value,title,count])=>`<button class="tab" data-filter="${value}" aria-pressed="${state.filter===value}">${title}<span class="tab-count">${items.some(p=>displayedSuggestion(p)!==null)||value!=='restock'?count:'—'}</span></button>`).join('')}</div>`;
-  const supplierSelect=select('supplier-filter','依供應商篩選',[['all','全部供應商'],...groups.map(g=>[g.id,g.name])],state.supplier);
-  const tools=`<div class="work-tools inventory-tools">${field(state.query,'搜尋品名、SKU 或供應商','搜尋商品、SKU')}<details class="inventory-filters" data-disclosure="inventory-filters"><summary aria-label="篩選與顯示">${icon('filter')}<span>篩選</span>${state.supplier!=='all'||state.filter==='archived'?'<i class="filter-dot"></i>':''}</summary><div class="inventory-filter-panel"><label>供應商${supplierSelect}</label><div class="inventory-filter-field"><span>顯示方式</span>${toggle([['table','表格','table'],['gallery','圖庫','dashboard']],state.gallery,'gallery')}</div><label>排序${select('sort','排序',[['sku','SKU 排序'],['stock','庫存由低到高']],state.sort)}</label><button class="button quiet" data-filter="archived" aria-pressed="${state.filter==='archived'}">已封存 <span>${items.filter(p=>p.archived).length}</span></button></div></details></div>`;
+  const tabs=`<div class="stages inventory-tabs" role="group" aria-label="庫存檢視">${[['all','全部商品',items.length],['restock','補貨規劃',items.filter(needsRestock).length],['zero','缺貨',items.filter(p=>!p.archived&&p.stock===0).length]].map(([value,title,count])=>`<button class="tab" data-filter="${value}" aria-pressed="${state.filter===value}">${title}<span class="tab-count">${items.some(p=>displayedSuggestion(p)!==null)||value!=='restock'?count:'—'}</span></button>`).join('')}</div>`;
   const salesStamp=state.stock.model?.sources.sales.timestamp;
   const meta=`<div class="feed-metadata"><span>${imported}</span><span>讀取 ${dateShort(Date.now())}</span><span>銷售同步 ${salesStamp?dateShort(Date.parse(salesStamp)):'時間未確認'}</span>${error?`<span role="status">${escape(error)}</span>`:''}</div>`;
   const rules=restock?`<details class="restock-rules" data-disclosure="restock-rules"><summary>補貨依據 · 近 60 天銷量</summary><p>目標 ${fmt(cfg?.targetWeeks??4)} 週 + 交期 ${fmt(cfg?.leadTimeDays??4)} 天，預留 10%，扣除現有庫存及已核對在途。最低建議 ${fmt(cfg?.minOrderQty??5)} 件。</p></details>`:'';
   const stale=items.some(p=>p.referenceSuggestion!==null&&p.referenceSuggestion!==undefined);
   const dataState=error||state.stock.planError?'同步異常':stale?'資料待更新':!state.stock.model?'資料待核對':!state.stock.model.sources.stock.fresh?'庫存待更新':items.some(p=>p.suggestion>0&&!p.verified)?'補貨估算':!state.stock.model.sources.purchasesComplete?'在途待核對':'資料狀態';
   const sync=`<details class="inventory-sync" data-disclosure="inventory-sync"><summary><span>${Number.isFinite(stamp)?'更新 '+dateShort(stamp):'更新時間未確認'}</span><span class="inventory-sync-state">${dataState}${icon('chevron')}</span></summary><div class="inventory-sync-details">${meta}${inventoryNotice(state.stock)}${rules}<p>— 表示資料未確認。點選商品可查看完整品名、在途及補貨依據。</p></div></details>`;
+  if(restock)return tabs+replenishmentPlanner(state,sync);
+  const groups=inventoryGroups(items);
+  const scoped=items.filter(p=>state.filter==='all'||(state.filter==='archived'?p.archived:!p.archived&&p.stock===0));
+  const searched=scoped.filter(p=>match([p.sku,p.name,p.supplier].join(' '),state.query));
+  const matchingGroups=inventoryGroups(searched);
+  const rows=searched.filter(p=>state.supplier==='all'||state.supplier===p.supplierId)
+    .sort((a,b)=>Number(a.archived)-Number(b.archived)||(state.sort==='stock'?(a.stock??Infinity)-(b.stock??Infinity):0)||a.sku.localeCompare(b.sku,'zh-TW'));
+  const pages=Math.max(1,Math.ceil(rows.length/24)),page=Math.min(state.page,pages);
+  const ordered=state.supplier==='all'?inventoryGroups(rows).flatMap(g=>g.items):rows;
+  const chunk=ordered.slice((page-1)*24,page*24);
+  const label=p=>p.archived?chip('已封存'):p.referenceSuggestion>0?chip('待更新'):p.urgent?chip('優先補貨','amber'):needsRestock(p)?chip('需補貨','amber'):p.stock===0?chip('缺貨','amber'):'';
+  const supplierSelect=select('supplier-filter','依供應商篩選',[['all','全部供應商'],...groups.map(g=>[g.id,g.name])],state.supplier);
+  const tools=`<div class="work-tools inventory-tools">${field(state.query,'搜尋品名、SKU 或供應商','搜尋商品、SKU')}<details class="inventory-filters" data-disclosure="inventory-filters"><summary aria-label="篩選與顯示">${icon('filter')}<span>篩選</span>${state.supplier!=='all'||state.filter==='archived'?'<i class="filter-dot"></i>':''}</summary><div class="inventory-filter-panel"><label>供應商${supplierSelect}</label><div class="inventory-filter-field"><span>顯示方式</span>${toggle([['table','表格','table'],['gallery','圖庫','dashboard']],state.gallery,'gallery')}</div><label>排序${select('sort','排序',[['sku','SKU 排序'],['stock','庫存由低到高']],state.sort)}</label><button class="button quiet" data-filter="archived" aria-pressed="${state.filter==='archived'}">已封存 <span>${items.filter(p=>p.archived).length}</span></button></div></details></div>`;
   const stockLabel=state.stock.model&&!state.stock.model.sources.stock.fresh?'上次庫存':'現有庫存';
   const suggestionLabel=stale?'參考補貨量':'建議補貨';
-  const productList=(products,grouped=false)=>`<div class="inventory-products" data-inventory-mode="${restock?'restock':'all'}">`+(state.gallery==='table'
+  const productList=(products,grouped=false)=>`<div class="inventory-products" data-inventory-mode="all">`+(state.gallery==='table'
     ?table(['<span class="desktop-value">商品 / SKU</span><span class="mobile-value">商品</span>',`<span class="desktop-value">${stockLabel}</span><span class="mobile-value">${stockLabel==='上次庫存'?'上次':'庫存'}</span>`,`<span class="desktop-value">採購在途</span><span class="mobile-value">在途</span>`,`<span class="desktop-value">${suggestionLabel}</span><span class="mobile-value">${stale?'參考補':'建議補'}</span>`,'狀態'],products.map(p=>[
       `<button type="button" class="product-cell stock-item" ${openAttrs('inventory-live',p.sku)} aria-label="${escape(p.sku)}">${photo(p)}<span class="cell-stack"><strong>${escape(/^[A-Z]\d{6,}$/i.test(p.sku)?p.name:p.sku)}</strong><small class="stock-description">${escape(/^[A-Z]\d{6,}$/i.test(p.sku)?p.sku:p.name)}</small>${p.archived?'<span class="mobile-value stock-archived">封存</span>':''}${!grouped&&state.supplier==='all'?`<small class="stock-description">${escape(p.supplier)}</small>`:''}</span></button>`,
       `<strong class="desktop-value">${stockCount(p)}</strong><strong class="mobile-value" aria-label="${escape(stockLabel+' '+(p.stock===null?'待確認':p.stock)+(p.unit||''))}">${p.stock===null?'—':fmt(p.stock)}${p.unit?`<small class="stock-unit">${escape(p.unit)}</small>`:''}</strong>`,
@@ -239,15 +286,15 @@ export function liveInventory(state) {
       <span class="stats-line"><span><span class="desktop-value">${stockLabel}</span><span class="mobile-value">庫存</span> <b>${stockCount(p)}</b></span><span>在途 <span class="desktop-value">${incomingCount(p)}</span><b class="mobile-value">${compactIncoming(p)}</b></span></span>
       <span class="stock-card-replenish">${suggestionLabel} ${suggestionCount(p)}</span>${label(p)}
     </span></button>`).join('')}</div>`)+`</div>`;
-  const supplierHeading=!restock&&state.supplier!=='all'?`<div class="supplier-heading"><h2>${escape(groups.find(g=>g.id===state.supplier)?.name??'供應商未指派')}</h2><button class="icon-btn" type="button" data-supplier="all" aria-label="全部供應商">${icon('close')}</button></div>`:'';
+  const supplierHeading=state.supplier!=='all'?`<div class="supplier-heading"><h2>${escape(groups.find(g=>g.id===state.supplier)?.name??'供應商未指派')}</h2><button class="icon-btn" type="button" data-supplier="all" aria-label="全部供應商">${icon('close')}</button></div>`:'';
   const groupedList=()=>`<div class="inventory-groups" aria-label="依供應商分類">${inventoryGroups(chunk).map(g=>{
     const total=matchingGroups.find(group=>group.id===g.id)?.items.length??g.items.length;
     return `<section class="inventory-supplier"><header class="inventory-supplier-head"><h2><button class="link" data-supplier="${escape(g.id)}">${escape(g.name)}</button></h2><span aria-label="${total} 項商品">${total}</span></header>${productList(g.items,true)}</section>`;
   }).join('')}</div>`;
   const activeFilter=state.filter==='archived'?`<div class="inventory-filter-caption"><span>已封存商品</span><button class="link" data-filter="all">返回全部</button></div>`:'';
   return tabs+tools+sync+activeFilter+supplierHeading+(rows.length?
-    (restock?restockSupplierSections(inventoryGroups(rows),items=>productList(items,true)):(state.supplier==='all'?groupedList():productList(chunk))+(pages>1?pageNav(rows.length,page,pages):`<div class="page-nav muted">${rows.length} 項商品</div>`)):
-    empty(restock&&state.stock.planError?'補貨資料暫時無法取得，請重新整理。':restock&&!items.some(p=>displayedSuggestion(p)!==null)?'補貨資料尚未齊全，暫無可顯示的清單。':restock&&!scoped.length?'目前沒有達到補貨門檻的商品。':'找不到符合的商品。'));
+    (state.supplier==='all'?groupedList():productList(chunk))+(pages>1?pageNav(rows.length,page,pages):`<div class="page-nav muted">${rows.length} 項商品</div>`):
+    empty('找不到符合的商品。'));
 }
 export function inventory(state,demo) {
   const pool=moduleInventory(state,demo);

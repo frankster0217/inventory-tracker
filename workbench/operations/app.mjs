@@ -1,10 +1,10 @@
 import {createDemo,knownProducts,products,suppliers} from './data.mjs';
 import {demoConsolidate,readSnapshot,receiptDraft,runReceiptPreview,supplierName,totalUnits,validateImport} from './model.mjs';
-import {drawerModel} from './drawers.mjs?v=20261116-purchases';
-import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261117-mobile-clean';
+import {drawerModel} from './drawers.mjs?v=20261126-planner';
+import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-planner';
 import {renderSearchPage} from './search-render.mjs?v=20261116-search';
 
-import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261117-mobile-clean';
+import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-planner';
 import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot} from '../src/data.mjs?v=20261123-sku-refresh';
 import {buildInventoryRows} from './inventory.mjs?v=20261116-purchases';
 
@@ -48,10 +48,13 @@ function renderShell(){
 }
 function renderMain(){
   const sameView=main.dataset.view===state.view;
-  const openDetails=new Set(sameView?[...main.querySelectorAll('details[open][data-disclosure]')].map(el=>el.dataset.disclosure):[]);
+  const detailsState=new Map(sameView?[...main.querySelectorAll('details[data-disclosure]')].map(el=>[el.dataset.disclosure,el.open]):[]);
   main.dataset.view=state.view;
   renderSearchPage(main,liveMode?feedView(state.view,state):views[state.view](state,demo),sameView);
-  for(const el of main.querySelectorAll('details[data-disclosure]'))el.open=openDetails.has(el.dataset.disclosure);
+  for(const el of main.querySelectorAll('details[data-disclosure]')){
+    const matchingSupplier=el.classList.contains('planner-supplier')&&state.query.trim();
+    el.open=Boolean(matchingSupplier)||(detailsState.get(el.dataset.disclosure)??el.open);
+  }
 }
 function render(){renderShell();renderMain();}
 function closePanels(){
@@ -153,6 +156,8 @@ const csv=(filename,rows)=>download(filename,'\uFEFF'+rows.map(row=>row.map(csvV
 const inboundHeader=['單號','商品編號','商品名稱','規格','位置','數量','明細備註'];
 
 const actions={
+  'expand-planner-groups':()=>{for(const group of main.querySelectorAll('.planner-supplier'))group.open=true;},
+  'collapse-planner-groups':()=>{for(const group of main.querySelectorAll('.planner-supplier'))group.open=false;},
   'refresh-feed':()=>void refreshFeed(),
   sidebar:()=>{state.collapsed=!state.collapsed;renderShell();$('sidebar').querySelector('[data-action="sidebar"]').focus();},
   search:openSearch,
@@ -204,7 +209,15 @@ document.addEventListener('click',event=>{
   if(d.go){event.preventDefault();navigate(d.go,d.jump||(liveMode?'all':initialFilter(d.go)),{snapshot:d.snapshot==='true'});return;}
   if(d.open){renderDrawer(d.open,d.id);return;}
   if(d.action){actions[d.action]?.(element);return;}
-  if(d.filter){element.closest('.inventory-filters')?.removeAttribute('open');state.filter=d.filter;if(d.filter==='restock')state.supplier='all';state.page=1;renderMain();main.querySelector('[aria-pressed="true"].tab')?.focus({preventScroll:true});return;}
+  if(d.filter){
+    element.closest('.inventory-filters')?.removeAttribute('open');
+    if(state.filter==='restock'||d.filter==='restock')state.supplier='all';
+    state.filter=d.filter;
+    state.page=1;
+    renderMain();
+    main.querySelector('[aria-pressed="true"].tab')?.focus({preventScroll:true});
+    return;
+  }
   if(d.supplier!==undefined){state.supplier=d.supplier;state.page=1;renderMain();return;}
   if(d.gallery){element.closest('.inventory-filters')?.removeAttribute('open');state.gallery=d.gallery;if(['master','channels'].includes(state.filter))state.filter='all';renderMain();return;}
   if(d.inventoryMode){state.inventoryMode=d.inventoryMode;state.selected.inventory.clear();Object.assign(state,{filter:'all',page:1,query:'',category:''});renderMain();return;}
