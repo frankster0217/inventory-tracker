@@ -1,4 +1,4 @@
-import {displayedSuggestion,inventoryGroups,needsRestock} from './inventory.mjs?v=20261126-coverage';
+import {displayedSuggestion,inventoryGroups,needsRestock} from './inventory.mjs?v=20261126-sold';
 import {categories, demoDay, knownProducts, routes, status, suppliers} from './data.mjs';
 import {demoStock, receiptDraft, supplierName, totalUnits} from './model.mjs';
 
@@ -201,6 +201,9 @@ export function restockOverview(state) {
     </section>`;
 }
 function plannerStatus(product) {
+  if(product.salesOnly)return {tone:'review',label:'無庫存檔',priority:5};
+  if(product.archived)return {tone:'review',label:'已封存',priority:5};
+  if(product.service)return {tone:'review',label:'服務',priority:5};
   const needed=needsRestock(product);
   const emptyStock=product.stock!==null&&product.stock<=0;
   if(product.urgent||needed&&emptyStock)return {tone:'urgent',label:'急需',priority:0};
@@ -211,13 +214,16 @@ function plannerStatus(product) {
   return {tone:'review',label:'待核對',priority:5};
 }
 function replenishmentPlanner(state, dataDetails) {
-  const {items,model,planError}=state.stock;
-  const planned=items.filter(p=>!p.archived&&!p.service).map(p=>({...p,planStatus:plannerStatus(p)}));
+  const {items,model,planError,salesOnly=[],salesReady,salesError}=state.stock;
+  const planned=[...items,...salesOnly].filter(p=>p.sold180>0||!p.archived&&!p.service)
+    .map(p=>({...p,planStatus:plannerStatus(p)}));
   const hasPlan=planned.some(p=>displayedSuggestion(p)!==null);
   const matching=planned.filter(p=>(state.supplier==='all'||state.supplier===p.supplierId)&&match([p.sku,p.name,p.supplier].join(' '),state.query));
   const needed=matching.filter(needsRestock);
-  const scope=state.plannerScope??'all';
+  const requestedScope=state.plannerScope??'sold';
+  const scope=requestedScope==='sold'&&!salesReady?'all':requestedScope;
   const scopes=[
+    ['sold','近6個月有售',matching.filter(p=>p.sold180>0)],
     ['all','全部',matching],
     ['now','需補貨',needed],
     ['watch','近期留意',matching.filter(p=>p.watchQuantity>0)],
@@ -235,14 +241,15 @@ function replenishmentPlanner(state, dataDetails) {
   const reference=context.some(p=>p.referenceSuggestion!=null);
   const estimated=!reference&&context.some(p=>needsRestock(p)&&!p.verified);
   const title=reference?'參考量':estimated?'估算量':'建議量';
-  const stockTitle=model?.sources.stock.fresh?'庫存':'上次庫存';
+  const stockTitle=model&&!model.sources.stock.fresh?'上次庫存':'庫存';
   const total=hasPlan?fmt(count(needed)):'—';
   const stats=`<dl class="planner-summary" aria-label="本次補貨合計"><div><dt>需補貨</dt><dd>${hasPlan?fmt(needed.length):'—'}</dd></div>
     <div><dt>優先補貨</dt><dd>${hasPlan&&!reference?fmt(urgent(needed)):'—'}</dd></div><div><dt>${title}合計</dt><dd>${total}</dd></div></dl>`;
   const filters=`<div class="work-tools planner-tools">${field(state.query,'搜尋品名、SKU 或供應商','搜尋商品、SKU')}
     ${select('supplier-filter','依供應商篩選',[['all','全部供應商'],...inventoryGroups(planned).map(g=>[g.id,g.name])],state.supplier)}</div>`;
   const message=planError||(!hasPlan?'補貨資料尚未齊全。':reference?'舊資料參考 · 更新資料後再確認採購。':estimated?'估算量 · 採購前請核對資料來源。':'');
-  const status=message?`<p class="planner-notice" role="status">${message}</p>`:'';
+  const status=message?`<p class="planner-notice" role="status">${escape(message)}</p>`:'';
+  const salesStatus=salesError||(!salesReady?'近 6 個月銷量尚未讀取。':'');
   const noRows=matching.length?'目前沒有符合此範圍的商品。':'找不到符合的商品。';
   const list=groups.map(g=>{
     const priority=urgent(g.items);
@@ -251,9 +258,9 @@ function replenishmentPlanner(state, dataDetails) {
     return `<details class="restock-supplier planner-supplier" open data-disclosure="planner-supplier:${escape(g.id)}"><summary>
       <span class="planner-supplier-name">${escape(g.name)}</span><span class="planner-supplier-total">${priority?`<span class="planner-priority">優先 ${fmt(priority)}</span>`:''}
       <span>${fmt(g.items.length)} 項${buy.length?` · 補 ${fmt(count(buy))} 件`:''}${watch?` · 留意 ${fmt(watch)}`:''}</span>${icon('chevron')}</span></summary>
-      <table class="planner-table" aria-label="${escape(g.name)} 補貨品項"><thead><tr>
-        <th scope="col">商品</th><th scope="col">${stockTitle}</th><th scope="col" class="planner-extra">採購在途</th>
-        <th scope="col" class="planner-extra">週均銷量</th><th scope="col">剩餘週數</th><th scope="col">${title}</th>
+      <table class="planner-table${scope==='sold'?' planner-sold-scope':''}" aria-label="${escape(g.name)} 補貨品項"><thead><tr>
+        <th scope="col">商品</th><th scope="col">${stockTitle}</th><th scope="col" class="planner-sold">6月銷量</th><th scope="col" class="planner-extra">採購在途</th>
+        <th scope="col" class="planner-extra">週均銷量</th><th scope="col" class="planner-cover">剩餘週數</th><th scope="col">${title}</th>
       </tr></thead><tbody>${g.items.map(p=>{
         const nameFirst=/^[A-Z]\d{6,}$/i.test(p.sku);
         const cover=p.coverDays==null?null:p.coverDays/7;
@@ -263,15 +270,16 @@ function replenishmentPlanner(state, dataDetails) {
           <th scope="row"><button class="planner-product" type="button" ${openAttrs('inventory-live',p.sku)} aria-label="${escape(p.sku)}">
             <strong>${escape(nameFirst?p.name:p.sku)}</strong><small>${escape(nameFirst?p.sku:p.name)}</small>
           </button></th>
-          <td>${fmt(p.stock)}</td><td class="planner-extra">${incomingCount(p)}</td><td class="planner-extra">${fmt(p.sold60===null?null:p.sold60*7/60)}</td>
-          <td>${fmt(cover===null?null:Math.round(cover*10)/10)}</td>
+          <td>${fmt(p.stock)}</td><td class="planner-sold">${fmt(p.sold180)}</td><td class="planner-extra">${incomingCount(p)}</td><td class="planner-extra">${fmt(p.sold60===null?null:p.sold60*7/60)}</td>
+          <td class="planner-cover">${fmt(cover===null?null:Math.round(cover*10)/10)}</td>
           <td class="planner-quantity"><strong>${fmt(watchItem?p.watchQuantity:displayedSuggestion(p))}</strong><small class="planner-quantity-label">${label}</small></td>
         </tr>`;
       }).join('')}</tbody></table></details>`;
   }).join('');
-  const controls=planned.length?`<div class="planner-group-actions">${select('planner-scope','補貨規劃範圍',scopes.map(([key,label,entries])=>[key,label+' '+fmt(entries.length)]),scope)}
+  const controls=planned.length?`<div class="planner-group-actions">${select('planner-scope','補貨規劃範圍',scopes.filter(([key])=>key!=='sold'||salesReady).map(([key,label,entries])=>[key,label+' '+fmt(entries.length)]),scope)}
     ${groups.length>1?`<div>${button('展開全部','data-action="expand-planner-groups"','quiet small')}${button('收合全部','data-action="collapse-planner-groups"','quiet small')}</div>`:''}</div>`:'';
-  return stats+filters+status+dataDetails+controls+(list?`<div class="planner-board">${list}</div>`:empty(noRows));
+  return stats+filters+status+(salesStatus?`<p class="planner-notice" role="status">${escape(salesStatus)}</p>`:'')+
+    dataDetails+controls+(list?`<div class="planner-board">${list}</div>`:empty(noRows));
 }
 export function liveInventory(state) {
   const {items,importedAt,error,cfg}=state.stock;
@@ -281,11 +289,13 @@ export function liveInventory(state) {
   const imported=Number.isFinite(stamp)?'庫存匯入 '+dateShort(stamp):'庫存匯入時間未確認';
   const tabs=`<div class="stages inventory-tabs" role="group" aria-label="庫存檢視">${[['all','全部商品',items.length],['restock','補貨規劃',items.filter(needsRestock).length],['zero','缺貨',items.filter(p=>!p.archived&&p.stock===0).length]].map(([value,title,count])=>`<button class="tab" data-filter="${value}" aria-pressed="${state.filter===value}">${title}<span class="tab-count">${items.some(p=>displayedSuggestion(p)!==null)||value!=='restock'?count:'—'}</span></button>`).join('')}</div>`;
   const salesStamp=state.stock.model?.sources.sales.timestamp;
-  const meta=`<div class="feed-metadata"><span>${imported}</span><span>讀取 ${dateShort(Date.now())}</span><span>銷售同步 ${salesStamp?dateShort(Date.parse(salesStamp)):'時間未確認'}</span>${error?`<span role="status">${escape(error)}</span>`:''}</div>`;
+  const checkedAt=state.stock.checkedAt;
+  const readTime=checkedAt?`<time datetime="${new Date(checkedAt).toISOString()}">讀取 ${dateShort(checkedAt)}</time>`:'尚未讀取';
+  const meta=`<div class="feed-metadata"><span>${imported}</span><span>${readTime}</span><span>銷售同步 ${salesStamp?dateShort(Date.parse(salesStamp)):'時間未確認'}</span>${error?`<span role="status">${escape(error)}</span>`:''}</div>`;
   const rules=restock?`<details class="restock-rules" data-disclosure="restock-rules"><summary>補貨依據 · 近 60 天銷量</summary><p>目標 ${fmt(cfg?.targetWeeks??4)} 週 + 交期 ${fmt(cfg?.leadTimeDays??4)} 天，預留 10%，扣除現有庫存及已核對在途。最低建議 ${fmt(cfg?.minOrderQty??5)} 件。</p><p>近期留意顯示仍有庫存且近 30 天至少有 3 天售出的商品。兩週估算從顯示的庫存起算，依目前銷速推估，供下次規劃使用。</p></details>`:'';
   const stale=items.some(p=>p.referenceSuggestion!==null&&p.referenceSuggestion!==undefined);
   const dataState=error||state.stock.planError?'同步異常':stale?'資料待更新':!state.stock.model?'資料待核對':!state.stock.model.sources.stock.fresh?'庫存待更新':items.some(p=>p.suggestion>0&&!p.verified)?'補貨估算':!state.stock.model.sources.purchasesComplete?'在途待核對':'資料狀態';
-  const sync=`<details class="inventory-sync" data-disclosure="inventory-sync"><summary><span>${Number.isFinite(stamp)?'更新 '+dateShort(stamp):'更新時間未確認'}</span><span class="inventory-sync-state">${dataState}${icon('chevron')}</span></summary><div class="inventory-sync-details">${meta}${inventoryNotice(state.stock)}${rules}<p>— 表示資料未確認。點選商品可查看完整品名、在途及補貨依據。</p></div></details>`;
+  const sync=`<details class="inventory-sync" data-disclosure="inventory-sync"><summary><span>${readTime}</span><span class="inventory-sync-state">${dataState}${icon('chevron')}</span></summary><div class="inventory-sync-details">${meta}${inventoryNotice(state.stock)}${rules}<p>— 表示資料未確認。點選商品可查看完整品名、在途及補貨依據。</p></div></details>`;
   if(restock)return tabs+replenishmentPlanner(state,sync);
   const groups=inventoryGroups(items);
   const scoped=items.filter(p=>state.filter==='all'||(state.filter==='archived'?p.archived:!p.archived&&p.stock===0));

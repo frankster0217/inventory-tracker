@@ -1,6 +1,6 @@
 import {demoDay,knownProducts,routes,suppliers} from './data.mjs';
 import {combineLines,demoStock,receiptDraft,supplierName,totalUnits} from './model.mjs';
-import {activityRows,banner,button,chip,displayTime,empty,escape,fmt,icon,inventoryButton,incomingCount,suggestionCount,openAttrs,photo,recordLink,routeText,sourceForReceiving,stateChip,taskItems} from './views.mjs?v=20261126-coverage';
+import {activityRows,banner,button,chip,displayTime,empty,escape,fmt,icon,inventoryButton,incomingCount,suggestionCount,openAttrs,photo,recordLink,routeText,sourceForReceiving,stateChip,taskItems} from './views.mjs?v=20261126-sold';
 
 const fact = (label,value) => `<div class="fact"><dt>${escape(label)}</dt><dd>${value}</dd></div>`;
 const facts = pairs => `<dl class="facts">${pairs.map(([k,v])=>fact(k,v)).join('')}</dl>`;
@@ -38,13 +38,14 @@ function productDrawer(kind,id,state,demo) {
       group('上架通路',`<div class="legend">${p.channels.map(c=>chip(c,'blue')).join('')}</div><p>示例對應 · 平台庫存同步待連接</p>`)));
 }
 function liveInventoryDrawer(id,state) {
-  const p=state.stock.items.find(item=>item.sku===id);
+  const p=state.stock.items.find(item=>item.sku===id)??state.stock.salesOnly?.find(item=>item.sku===id);
   if(!p)return null;
+  if(p.salesOnly)return record(p.sku,'銷售紀錄',facts([['近 6 個月銷量',fmt(p.sold180)],['現有庫存','無庫存檔'],['供應商','未指派']]));
   const stamp=Date.parse(state.stock.importedAt);
   return record(p.sku,'庫存商品',photo(p,'photo')+`<p>${escape(p.name)}</p>`+
     (p.referenceSuggestion>0||(p.watchQuantity>0&&p.referenceSuggestion===0)?banner('資料待更新 · 參考量須在庫存及在途核對後再採購。','info'):'')+
     facts([[state.stock.model&&!state.stock.model.sources.stock.fresh?'上次庫存':'現有庫存',p.stock===null?'待確認':fmt(p.stock)+(p.unit?' '+escape(p.unit):'')],
-      ['採購在途',incomingCount(p)],['近 60 天銷量',fmt(p.sold60)],['週均銷量',fmt(p.sold60===null?null:p.sold60*7/60)],['剩餘週數',fmt(p.coverDays===null?null:p.coverDays/7)],
+      ['採購在途',incomingCount(p)],['近 6 個月銷量',fmt(p.sold180)],['近 60 天銷量',fmt(p.sold60)],['週均銷量',fmt(p.sold60===null?null:p.sold60*7/60)],['剩餘週數',fmt(p.coverDays===null?null:p.coverDays/7)],
       ...(p.watchQuantity>0?[['兩週估算補貨量',fmt(p.watchQuantity)]]:[]),
       [p.referenceSuggestion>0?'參考補貨量':'建議補貨',suggestionCount(p)],['供應商',escape(p.supplier||'未指派')],['倉位',fmt(p.location)],['庫存匯入',Number.isFinite(stamp)?displayTime(stamp):'時間未確認'],
       ...(p.archived?[['狀態',chip('已封存')]]:[])]));

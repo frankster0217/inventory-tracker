@@ -521,6 +521,10 @@ dialog::backdrop { background: #26282264; }
 .planner-soon .planner-quantity { background:#fbf1dc; color:#75500d; }
 .planner-safe .planner-quantity { background:#e9f2e8; color:#2e5e3b; }
 .planner-quantity-label { display:block; font-size:.75rem; white-space:nowrap; }
+@media (prefers-reduced-motion:no-preference) {
+  .inventory-refresh[aria-busy=true] .icon { animation:inventory-refresh-spin .9s linear infinite; }
+  @keyframes inventory-refresh-spin { to { transform:rotate(360deg); } }
+}
 @media(max-width:760px) {
   .planner-summary > div { padding:8px 10px; }
   .planner-summary dd { font-size:1.375rem; }
@@ -529,9 +533,10 @@ dialog::backdrop { background: #26282264; }
   .planner-supplier-name { flex-basis:9rem; }
   .planner-table th, .planner-table td { padding-inline:7px; }
   .planner-table th:first-child { width:46%; }
-  .planner-table th:nth-child(5) { width:18%; }
+  .planner-table th.planner-cover, .planner-table th.planner-sold { width:18%; }
   .planner-table th:last-child { width:22%; }
   .planner-table .planner-extra, .planner-product small { display:none; }
+  .planner-table:not(.planner-sold-scope) .planner-sold, .planner-sold-scope .planner-cover { display:none; }
   .planner-table thead th { font-size:.75rem; white-space:nowrap; }
   .planner-product { padding-inline:8px; }
 }

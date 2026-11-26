@@ -1,12 +1,12 @@
 import {createDemo,knownProducts,products,suppliers} from './data.mjs';
 import {demoConsolidate,readSnapshot,receiptDraft,runReceiptPreview,supplierName,totalUnits,validateImport} from './model.mjs';
-import {drawerModel} from './drawers.mjs?v=20261126-coverage';
-import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-coverage';
+import {drawerModel} from './drawers.mjs?v=20261126-sold';
+import {button,escape,icon,initialFilter,moduleInventory,modules,openAttrs,recordLink,shippingRows,sourceForReceiving,views} from './views.mjs?v=20261126-sold';
 import {renderSearchPage} from './search-render.mjs?v=20261116-search';
 
-import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-coverage';
-import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot} from '../src/data.mjs?v=20261123-sku-refresh';
-import {buildInventoryRows} from './inventory.mjs?v=20261126-coverage';
+import {feedDrawer,feedSearch,feedView} from './feeds.mjs?v=20261126-sold';
+import {SUPABASE_URL,PUBLIC_KEY,loadInventoryCatalog,loadSnapshot,readVelocity} from '../src/data.mjs?v=20261126-sold';
+import {buildInventoryRows} from './inventory.mjs?v=20261126-sold';
 
 const demo=createDemo();
 const $=id=>document.getElementById(id);
@@ -17,7 +17,7 @@ const liveMode=location.protocol==='https:'&&new URLSearchParams(location.search
 const initialView='inventory';
 if(location.hash!=='#'+initialView)history.replaceState(null,'','#'+initialView);
 const state={
-  liveMode,feed:{status:'loading',rows:[],error:null},stock:{items:[],importedAt:null,error:null,model:null,planError:null},supplier:'all',plannerScope:'all',
+  liveMode,feed:{status:'loading',rows:[],error:null,refreshing:false},stock:{items:[]},supplier:'all',plannerScope:'sold',
   localPreview:['127.0.0.1','localhost'].includes(location.hostname),
   view:initialView,
   filter:liveMode?'all':initialFilter(location.hash.slice(1)),query:'',sort:'sku',channel:'',category:'',page:1,gallery:liveMode?'table':'gallery',inventoryMode:'demo',
@@ -67,7 +67,7 @@ function navigate(view,filter=liveMode?'all':initialFilter(view),options={}){
   if(!views[view])return;
   closePanels();
   state.view=view;
-  Object.assign(state,{filter,query:'',category:'',channel:'',supplier:'all',plannerScope:'all',page:1,sort:view==='shipping'?'deadline':'sku'});
+  Object.assign(state,{filter,query:'',category:'',channel:'',supplier:'all',plannerScope:'sold',page:1,sort:view==='shipping'?'deadline':'sku'});
   if(view==='inventory'&&options.snapshot)state.inventoryMode='snapshot';
   if(view==='inventory'&&['low','immediate','replenish','incoming','zero','sufficient'].includes(filter))state.inventoryMode='demo';
   if(location.hash!=='#'+view)history.pushState(null,'','#'+view);
@@ -158,7 +158,7 @@ const inboundHeader=['單號','商品編號','商品名稱','規格','位置','�
 const actions={
   'expand-planner-groups':()=>{for(const group of main.querySelectorAll('.planner-supplier'))group.open=true;},
   'collapse-planner-groups':()=>{for(const group of main.querySelectorAll('.planner-supplier'))group.open=false;},
-  'refresh-feed':()=>void refreshFeed(),
+  'refresh-feed':()=>void refreshFeed(true),
   sidebar:()=>{state.collapsed=!state.collapsed;renderShell();$('sidebar').querySelector('[data-action="sidebar"]').focus();},
   search:openSearch,
   'close-drawer':()=>drawer.close(),
@@ -211,7 +211,7 @@ document.addEventListener('click',event=>{
   if(d.action){actions[d.action]?.(element);return;}
   if(d.filter){
     element.closest('.inventory-filters')?.removeAttribute('open');
-    if(state.filter==='restock'||d.filter==='restock')Object.assign(state,{supplier:'all',plannerScope:'all'});
+    if(state.filter==='restock'||d.filter==='restock')Object.assign(state,{supplier:'all',plannerScope:'sold'});
     state.filter=d.filter;
     state.page=1;
     renderMain();
@@ -263,7 +263,7 @@ document.addEventListener('change',async event=>{
     return;
   }
   if(input.id==='supplier-filter'){state.supplier=input.value;state.page=1;input.closest('.inventory-filters')?.removeAttribute('open');renderMain();return;}
-  if(input.id==='planner-scope'){state.plannerScope=input.value;renderMain();$('planner-scope').focus({preventScroll:true});return;}
+  if(input.id==='planner-scope'){state.plannerScope=input.value;renderMain();$('planner-scope')?.focus({preventScroll:true});return;}
   if(['channel','category','sort'].includes(input.id)){state[input.id]=input.value;state.page=1;input.closest('.inventory-filters')?.removeAttribute('open');renderMain();return;}
   if(input.dataset.selectVisible==='shipping'){
     for(const order of shippingRows(state,demo)){
@@ -296,9 +296,9 @@ document.addEventListener('submit',event=>{
   announce(record.status==='received'?'點收演練完成。':'已記錄數量差異。');
 });
 
-let feedClient, feedRequest=0, sessionOwner;
+let feedClient, feedRequest=0, sessionOwner, notifyRefresh=false;
 function clearStock(){
-  Object.assign(state.stock,{items:[],importedAt:null,error:null,model:null,planError:null});
+  state.stock={items:[]};
 }
 function renderRefreshedStock(){
   if(['inventory','dashboard'].includes(state.view)){
@@ -308,25 +308,39 @@ function renderRefreshedStock(){
 }
 async function refreshStock(request){
   try{
-    const [catalogResult,planResult]=await Promise.allSettled([loadInventoryCatalog(feedClient),loadSnapshot(feedClient)]);
+    const velocityRequest=readVelocity(feedClient);
+    const [catalogResult,planResult,salesResult]=await Promise.allSettled([
+      loadInventoryCatalog(feedClient),loadSnapshot(feedClient,velocityRequest),velocityRequest
+    ]);
     if(request!==feedRequest)return;
     if(catalogResult.status==='rejected')throw catalogResult.reason;
     const catalog=catalogResult.value;
     let settings={};
     try{settings=JSON.parse(localStorage.getItem('workbench-settings')||'{}');}catch{}
-    const {items,model,cfg}=buildInventoryRows(catalog,planResult.status==='fulfilled'?planResult.value:null,settings);
-    for(const p of items){const known=knownProducts.get(p.sku);p.photo=known?.photo;p.brand=known?.brand;}
-    Object.assign(state.stock,{items,model,cfg,importedAt:catalog.importedAt,error:null,
+    const hasNewSales=salesResult.status==='fulfilled'&&salesResult.value.some(sale=>Object.hasOwn(sale,'sold_m6'));
+    const velocity=hasNewSales?salesResult.value:state.stock.velocity;
+    const result=buildInventoryRows(catalog,planResult.status==='fulfilled'?planResult.value:null,settings,Date.now(),velocity);
+    for(const p of result.items){const known=knownProducts.get(p.sku);p.photo=known?.photo;p.brand=known?.brand;}
+    Object.assign(state.stock,result,{velocity,importedAt:catalog.importedAt,checkedAt:Date.now(),error:null,
+      salesError:hasNewSales?null:velocity?'銷售更新失敗 · 顯示上次讀取的銷量。':'銷售資料讀取失敗。',
       planError:planResult.status==='rejected'?'補貨資料讀取失敗，庫存仍可查詢。':null});
   }catch{
     if(request!==feedRequest)return;
     state.stock.error=state.stock.items.length?'更新失敗 · 顯示上次讀取的庫存':'庫存讀取失敗，請重新整理。';
   }
-  renderRefreshedStock();
 }
-async function refreshFeed(){
+async function refreshFeed(manual=false){
   if(!liveMode)return;
+  notifyRefresh ||=manual;
+  if(state.feed.refreshing){
+    if(manual)renderMain();
+    return;
+  }
+  const inventoryOnly=manual&&state.view==='inventory'&&state.feed.status==='ready';
   const request=++feedRequest;
+  state.feed.refreshing=true;
+  if(manual)renderMain();
+  let outcome='';
   try{
     if(!window.supabase)throw Error('登入元件載入失敗，請重新整理。');
     if(!feedClient){
@@ -335,15 +349,17 @@ async function refreshFeed(){
         if(event==='SIGNED_OUT'){
           feedRequest++;
           sessionOwner=null;
+          notifyRefresh=false;
           clearStock();
-          Object.assign(state.feed,{status:'signed-out',rows:[],error:null});
+          Object.assign(state.feed,{status:'signed-out',rows:[],error:null,refreshing:false});
           closePanels();
           renderMain();
         }else if(event==='SIGNED_IN'&&sessionOwner&&session?.user?.id!==sessionOwner){
           feedRequest++;
           sessionOwner=null;
+          notifyRefresh=false;
           clearStock();
-          Object.assign(state.feed,{status:'loading',rows:[],error:null});
+          Object.assign(state.feed,{status:'loading',rows:[],error:null,refreshing:false});
           closePanels();
           renderMain();
           setTimeout(()=>void refreshFeed(),0);
@@ -359,6 +375,11 @@ async function refreshFeed(){
       Object.assign(state.feed,{status:'signed-out',rows:[],error:null});
       closePanels();
       renderMain();
+      return;
+    }
+    if(inventoryOnly&&sessionOwner===session.user.id){
+      await refreshStock(request);
+      outcome=state.stock.error??state.stock.salesError??state.stock.planError??'已重新讀取庫存與銷售';
       return;
     }
     if(sessionOwner&&sessionOwner!==session.user.id){
@@ -380,12 +401,22 @@ async function refreshFeed(){
     if(['inventory','dashboard'].includes(state.view))renderRefreshedStock();
     else renderMain();
     if(data.length)await refreshStock(request);
+    outcome=state.view==='inventory'?(state.stock.error??state.stock.salesError??state.stock.planError??'已重新讀取庫存與銷售'):'已讀取最新同步';
   }catch(error){
     if(request!==feedRequest)return;
     clearStock();
     Object.assign(state.feed,{status:'error',rows:[],error:error.message});
     closePanels();
     renderMain();
+    outcome=error.message;
+  }finally{
+    if(request===feedRequest){
+      state.feed.refreshing=false;
+      if(['inventory','dashboard'].includes(state.view))renderRefreshedStock();
+      else renderMain();
+      if(notifyRefresh&&outcome)announce(outcome);
+      notifyRefresh=false;
+    }
   }
 }
 document.addEventListener('submit',async event=>{

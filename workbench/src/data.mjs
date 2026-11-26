@@ -68,7 +68,7 @@ export async function loadInventoryCatalog(client) {
   }
   return {rows,suppliers,archived,importedAt};
 }
-export async function loadSnapshot(client) {
+export async function loadSnapshot(client, velocityRequest=readVelocity(client)) {
   const tracker = Promise.all([
     readRpcRows(client,'get_sales_velocity_by_name','product_name'),
     readRpcRows(client,'get_pending_quantities','product_name'),
@@ -78,7 +78,7 @@ export async function loadSnapshot(client) {
   const results=await Promise.allSettled([
     readLegacyInventory(client),readAll(client,'inventory_meta','id'),
     readAll(client,'supplier_rules','supplier_id'),readAll(client,'archived_products','product_name'),
-    readAll(client,'pending_orders','id'),readVelocity(client),
+    readAll(client,'pending_orders','id'),velocityRequest,
     readAll(client,'reorder_meta','product_name'),
     client.from('sales_orders').select('order_date,synced_at').order('synced_at',{ascending:false}).limit(1),
     optionalTable(client,'inventory_skus','product_id'),optionalTable(client,'operations_state','id'),tracker

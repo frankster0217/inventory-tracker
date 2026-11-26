@@ -183,6 +183,33 @@ test('planner includes separate phone variants, stockouts without a purchase qua
  assert.doesNotMatch(liveInventory({...state,plannerScope:'urgent'}),/aria-label="X303P"/);
 });
 
+test('six-month planner keeps archived sales and exact sold SKUs without an inventory row',()=>{
+ const archivedSku={product_id:'C270',product_name:'Webcam C270',quantity:0,supplier_id:'hcx',is_archived:true};
+ const stock={...catalog,rows:[...rows,archivedSku]};
+ const velocity=[
+   {product_code:'MF296R',sold_m2:60,sold_m6:100},
+   {product_code:'C270',sold_m2:0,sold_m6:16},
+   {product_code:'H927 Pro w/o Adapter',sold_m2:0,sold_m6:131}
+ ];
+ const result=buildInventoryRows(stock,{...base,inventory:stock.rows,sales_velocity_by_code:velocity},{},now);
+ assert.equal(result.salesReady,true);
+ assert.deepEqual(result.salesOnly.map(p=>[p.sku,p.stock,p.sold180]),[['H927 Pro w/o Adapter',null,131]]);
+ assert.equal(item(result,'C270').sold180,16);
+ assert.equal(item(result,'NR5103e').sold180,0);
+ const state={liveMode:true,stock:{...result,importedAt:stamp,checkedAt:now},supplier:'all',filter:'restock',query:'',gallery:'table',page:1,sort:'sku'};
+ const recent=liveInventory(state);
+ assert.match(recent,/<option value="sold" selected>近6個月有售 3/);
+ assert.match(recent,/<td class="planner-sold">131<\/td>/);
+ assert.match(recent,/無庫存檔/);
+ assert.match(recent,/已封存/);
+ assert.doesNotMatch(recent,/aria-label="NR5103e"/);
+ assert.match(liveInventory({...state,plannerScope:'all'}),/aria-label="NR5103e"/);
+ assert.match(JSON.stringify(drawerModel('inventory-live','H927 Pro w/o Adapter',state,{})),/無庫存檔/);
+ const salesWithoutPlan=buildInventoryRows(stock,null,{},now,velocity);
+ assert.equal(salesWithoutPlan.salesOnly[0].sold180,131);
+ assert.equal(item(salesWithoutPlan,'MF296R').suggestion,null);
+});
+
 test('a legacy rename uses the newest exact SKU in both stock and replenishment',async()=>{
  const old={product_id:'BATTERY',product_name:'Old battery name',quantity:0,supplier_id:'hcx',imported_at:'2026-06-07T00:00:00Z'};
  const renamed={...old,product_name:'Renamed battery',quantity:5,supplier_id:null,imported_at:stamp};
